@@ -234,3 +234,20 @@
                                             :verification-input-hash "input-hash"
                                             :source "trusted:pre-production"
                                             :attestor "pre-production"}))))))))
+
+(deftest the-ledger-scale-must-match-the-policy-scale
+  (let [urgency {:verdicts ["none" "low" "high"]}
+        urgent-policy (assoc policy :scale urgency)]
+    (is (= urgent-policy
+           (verify/require-ledger-scale! urgent-policy (assoc ledger/default-spec :scale urgency))))
+    (is (= policy (verify/require-ledger-scale! policy ledger/default-spec)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"differs from the policy's"
+                          (verify/require-ledger-scale! urgent-policy ledger/default-spec)))
+    (with-redefs [ledger/save-verification! (fn [& _] (throw (ex-info "must not save" {})))]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                            #"differs from the policy's"
+                            (verify/record-verification! :ds ledger/default-spec provider-cfg
+                                                         urgent-policy "run-1"
+                                                         {:deterministic_verdict "none"}
+                                                         nil))))))

@@ -49,7 +49,7 @@
    and its column names are plain identifiers. Every ledger function calls it,
    so a malformed spec fails before any SQL runs."
   [{:keys [statuses initial-status error-status active-statuses finished-statuses
-           status-timestamps list-columns scope-column lock-namespace]
+           status-timestamps list-columns scope-column lock-namespace actor scale]
     :as spec}]
   (letfn [(invalid! [message]
             (throw (ex-info (str "Invalid ledger spec: " message)
@@ -57,6 +57,8 @@
           (status-subset! [k value]
             (when-not (and (set? value) (seq value) (every? statuses value))
               (invalid! (str k " must be a non-empty subset of :statuses"))))]
+    (when-not (or (string? scope-column) (keyword? scope-column))
+      (invalid! ":scope-column must be a string or keyword"))
     (when-not (and (set? statuses) (seq statuses) (every? string? statuses))
       (invalid! ":statuses must be a non-empty set of strings"))
     (doseq [[k status] {:initial-status initial-status :error-status error-status}]
@@ -68,6 +70,9 @@
       (invalid! ":status-timestamps keys must be in :statuses"))
     (when-not (and (string? lock-namespace) (seq lock-namespace))
       (invalid! ":lock-namespace must be a non-empty string"))
+    (when-not (and (string? actor) (seq actor))
+      (invalid! ":actor must be a non-empty string"))
+    (verdict/require-scale! scale)
     (when (and (some? list-columns) (empty? list-columns))
       (invalid! ":list-columns must not be empty"))
     (run! identifier (concat [scope-column] (vals status-timestamps) list-columns)))
@@ -154,7 +159,7 @@
   ([connectable spec]
    (list-runs connectable spec {}))
   ([connectable spec {:keys [scope limit]}]
-  (require-spec! spec)
+   (require-spec! spec)
    (let [limit (or limit default-list-limit)
          select (str "SELECT " (list-columns spec) " FROM alida_runs")]
      (jdbc/execute!
@@ -181,7 +186,7 @@
   ([connectable spec run-id status]
    (update-run-status! connectable spec run-id status nil))
   ([connectable spec run-id status {:keys [error_summary verification_verdict metadata]}]
-  (require-spec! spec)
+   (require-spec! spec)
    (require-status! spec status)
    (when verification_verdict
      (require-verdict! spec verification_verdict))
@@ -232,7 +237,7 @@
   ([connectable spec]
    (reconcile-orphaned-runs! connectable spec {}))
   ([connectable spec {:keys [stale-after-minutes]}]
-  (require-spec! spec)
+   (require-spec! spec)
    (let [stale-after-minutes (or stale-after-minutes default-stale-run-timeout-minutes)
          active (vec (sort (:active-statuses spec)))
          candidates (jdbc/execute!

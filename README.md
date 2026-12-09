@@ -136,6 +136,8 @@ The main functions:
 
 Every ledger function checks its spec first (`ledger/require-spec!`). An app can also call it at startup.
 
+The ledger validates stored verdicts against the spec's `:scale`, so it must be the policy's scale. `record-verification!` checks this, but only after the provider calls, so call `verify/require-ledger-scale!` at startup as well.
+
 ## Configuration
 
 `config/load-yaml` reads a YAML file and resolves `${VAR}` references from the environment. `config/validate-schema!` checks it against the app's malli schema, built from the sections in `alida.core.config.schema`. Error messages redact secret-looking keys. `config/validate-verification!` checks a verification section beyond its shape: provider-specific required keys, option ranges and attestation sources.

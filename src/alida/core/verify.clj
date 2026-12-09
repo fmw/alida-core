@@ -158,6 +158,21 @@
        :attestor (when (attestation/enabled? provider-cfg)
                    (attestation/attestor provider-cfg))})))
 
+(defn require-ledger-scale!
+  "The ledger validates stored verdicts against the spec's :scale, so it must
+   be the policy's scale. Call it at startup: `record-verification!` also checks,
+   but only once the provider calls are made."
+  [policy spec]
+  (let [policy-verdicts (verdict/verdicts (scale policy))
+        ledger-verdicts (verdict/verdicts (verdict/require-scale! (:scale spec)))]
+    (when-not (= policy-verdicts ledger-verdicts)
+      (throw (ex-info (str "The ledger spec's verdict scale " (pr-str ledger-verdicts)
+                           " differs from the policy's " (pr-str policy-verdicts))
+                      {:type :alida.verify/scale-mismatch
+                       :policy-verdicts policy-verdicts
+                       :ledger-verdicts ledger-verdicts})))
+    policy))
+
 (defn record-verification!
   "Save a run's verification record and return it. `llm-details` is the result
    of `resolve-llm-verification!`, or nil when the LLM review did not run.
@@ -167,6 +182,7 @@
   [ds spec provider-cfg policy run-id
    {:keys [deterministic_verdict deterministic_findings]}
    llm-details]
+  (require-ledger-scale! policy spec)
   (let [llm-result (:llm-result llm-details)
         verification (merge
                       {:provider (if llm-result (:provider provider-cfg) "disabled")

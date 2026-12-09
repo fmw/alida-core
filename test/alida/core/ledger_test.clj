@@ -14,7 +14,10 @@
                             [{:status-timestamps {"archived" "archived_at"}} #":status-timestamps keys"]
                             [{:lock-namespace ""} #":lock-namespace"]
                             [{:list-columns []} #":list-columns"]
-                            [{:status-timestamps {"complete" "done at"}} #"Invalid SQL identifier"]]]
+                            [{:status-timestamps {"complete" "done at"}} #"Invalid SQL identifier"]
+                            [{:scope-column nil} #":scope-column must be"]
+                            [{:actor ""} #":actor must be"]
+                            [{:scale {:verdicts ["pass"]}} #"Invalid verdict scale"]]]
     (is (thrown-with-msg? clojure.lang.ExceptionInfo
                           message
                           (ledger/update-run-status! :ds
