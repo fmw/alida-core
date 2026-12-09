@@ -52,8 +52,7 @@
   [spec status]
   (when-not (contains? (:statuses spec) status)
     (throw (ex-info (str "Invalid lifecycle status: " status)
-                    {:type ::invalid-status
-                     :status status
+                    {:status status
                      :valid (:statuses spec)})))
   status)
 
@@ -61,8 +60,7 @@
   [spec value]
   (when-not (contains? (verdict/valid-verdicts (:scale spec)) value)
     (throw (ex-info (str "Invalid verification verdict: " value)
-                    {:type ::invalid-verdict
-                     :verdict value
+                    {:verdict value
                      :valid (verdict/valid-verdicts (:scale spec))})))
   value)
 
@@ -180,8 +178,7 @@
      (jdbc/with-transaction [tx connectable]
        (let [run (jdbc/execute-one! tx (into [sql] params) db/jdbc-opts)]
          (when-not run
-           (throw (ex-info (str "Unknown run: " run-id) {:type ::unknown-run
-                                                        :run-id run-id})))
+           (throw (ex-info (str "Unknown run: " run-id) {:run-id run-id})))
          (record-event! tx spec {:run_id (:id run)
                                  :scope (get run (keyword (:scope-column spec)))
                                  :event_type "run-status-updated"

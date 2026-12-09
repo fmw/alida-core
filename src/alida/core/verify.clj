@@ -10,7 +10,7 @@
             [alida.core.llm :as llm]
             [alida.core.retry :as retry]
             [alida.core.verdict :as verdict]
-            [com.brunobonacci.mulog :as u]))
+            [alida.core.log :as log]))
 
 (def default-inter-prompt-delay-ms 0)
 
@@ -39,15 +39,14 @@
       (retry/sleep! sys delay-ms))))
 
 (defn- maybe-synthesize-prose!
-  [sys provider-cfg policy log-context results combined]
+  [sys provider-cfg policy log-fields results combined]
   (if (or (nil? (:prose-summary policy))
           (batch/prose-summary-current? policy combined)
           (not (batch/prose-synthesis-needed? policy combined results)))
     combined
     (do
       (wait-between-prompts! sys provider-cfg)
-      (u/log ::prose-summary-start
-             :context log-context
+      (log/event! sys :verify :prose-summary-start log-fields
              :batch-count (count results))
       (try
         (let [synthesis-result
@@ -58,29 +57,26 @@
                (batch/build-prose-summary-prompt policy results))
               synthesized (batch/apply-prose-summary policy combined results synthesis-result)
               accepted? (batch/prose-summary-current? policy synthesized)]
-          (u/log ::prose-summary-complete
-                 :context log-context
+          (log/event! sys :verify :prose-summary-complete log-fields
                  :accepted accepted?)
           synthesized)
         (catch Exception e
-          (u/log ::prose-summary-failed
-                 :context log-context
+          (log/event! sys :verify :prose-summary-failed log-fields
                  :message (ex-message e)
                  :type (:type (ex-data e)))
           combined)))))
 
 (defn- maybe-synthesize-cached-prose!
-  [sys provider-cfg policy log-context result]
+  [sys provider-cfg policy log-fields result]
   (if (batch/prose-summary-current? policy result)
     result
     (try
       (if-let [raw-batches (seq (get-in result [:raw_response :batches]))]
         (let [results (mapv (partial verdict/parse-structured (scale policy)) raw-batches)]
-          (maybe-synthesize-prose! sys provider-cfg policy log-context results result))
+          (maybe-synthesize-prose! sys provider-cfg policy log-fields results result))
         result)
       (catch Exception e
-        (u/log ::cached-prose-summary-skipped
-               :context log-context
+        (log/event! sys :verify :cached-prose-summary-skipped log-fields
                :message (ex-message e)
                :type (:type (ex-data e)))
         result))))
@@ -88,42 +84,40 @@
 (defn complete-prompts!
   "Send each prompt to the provider, pausing :inter_prompt_delay_ms between
    them, and combine the verdicts into one result."
-  [sys provider-cfg policy log-context prompts]
+  [sys provider-cfg policy log-fields prompts]
   (let [options (completion-options policy (llm/system-prompt! policy))
         results (mapv (fn [index prompt]
                         (when (pos? index)
                           (wait-between-prompts! sys provider-cfg))
-                        (u/log ::prompt-start
-                               :context log-context
+                        (log/event! sys :verify :prompt-start log-fields
                                :prompt-number (inc index)
                                :prompt-count (count prompts))
                         (llm/complete-with-retries sys provider-cfg options prompt))
                       (range)
                       prompts)
         combined (batch/combine-batch-results policy results)]
-    (maybe-synthesize-prose! sys provider-cfg policy log-context results combined)))
+    (maybe-synthesize-prose! sys provider-cfg policy log-fields results combined)))
 
 (defn resolve-llm-verification!
   "Return the LLM result for `prompts`, reusing an attestation for the same
    verification input when one exists and calling the provider otherwise.
    :source is \"trusted:<name>\", \"cache\" or \"provider\". The caller persists
    its run's reference to the result before `attestation/save-result!`."
-  [sys ds provider-cfg policy log-context prompts]
+  [sys ds provider-cfg policy log-fields prompts]
   (let [verification-input-hash (attestation/verification-input-hash provider-cfg policy prompts)]
     (if-let [cached (attestation/find-result ds provider-cfg policy verification-input-hash)]
       (let [cached (if (= "cache" (:source cached))
                      (update cached
                              :llm-result
                              #(maybe-synthesize-cached-prose!
-                               sys provider-cfg policy log-context %))
+                               sys provider-cfg policy log-fields %))
                      cached)]
-        (u/log ::attestation-reused
-               :context log-context
+        (log/event! sys :verify :attestation-reused log-fields
                :verification-input-hash verification-input-hash
                :llm-result-source (:source cached)
                :attestor (:attestor cached))
         (assoc cached :verification-input-hash verification-input-hash))
-      {:llm-result (complete-prompts! sys provider-cfg policy log-context prompts)
+      {:llm-result (complete-prompts! sys provider-cfg policy log-fields prompts)
        :verification-input-hash verification-input-hash
        :source "provider"
        :attestor (when (attestation/enabled? provider-cfg)

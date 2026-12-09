@@ -41,7 +41,7 @@
         valid (valid-verdicts scale)]
     (when-not (contains? valid verdict)
       (throw (ex-info (str "Invalid verification verdict: " verdict)
-                      {:type ::invalid-verdict
+                      {:type :alida.verify/invalid-verdict
                        :verdict verdict
                        :valid valid})))
     verdict))

@@ -1,4 +1,6 @@
 (ns alida.core.llm
+  "Error :type keywords across alida.core keep the alida.verify and alida.config
+   names they had in alida-vector: stored run metadata and log queries key on them."
   (:require [alida.core.retry :as retry]
             [alida.core.verdict :as verdict]
             [hato.client :as http]))
@@ -49,7 +51,7 @@
   [provider-cfg k]
   (or (get provider-cfg k)
       (throw (ex-info (str "Missing verification provider config: " (name k))
-                      {:type ::missing-config
+                      {:type :alida.verify/missing-config
                        :provider (:provider provider-cfg)
                        :key k}))))
 
@@ -57,7 +59,7 @@
   [options]
   (or (:system-prompt options)
       (throw (ex-info "An LLM completion requires a system prompt"
-                      {:type ::missing-system-prompt}))))
+                      {:type :alida.verify/missing-system-prompt}))))
 
 (defn request!
   [sys request]
@@ -75,7 +77,7 @@
     (if (<= 200 status 299)
       (verdict/parse-json (:body response))
       (throw (ex-info (str "Verification provider request failed with HTTP " status)
-                      {:type ::http-error
+                      {:type :alida.verify/http-error
                        :status status
                        :body (:body response)
                        :headers (:headers response)
@@ -99,7 +101,7 @@
 (defmethod complete :default
   [_sys provider-cfg _options _prompt]
   (throw (ex-info (str "Unsupported verification provider: " (:provider provider-cfg))
-                  {:type ::unsupported-provider
+                  {:type :alida.verify/unsupported-provider
                    :provider (:provider provider-cfg)})))
 
 (defn complete-with-retries

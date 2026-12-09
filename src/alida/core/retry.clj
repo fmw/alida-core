@@ -1,5 +1,5 @@
 (ns alida.core.retry
-  (:require [com.brunobonacci.mulog :as u])
+  (:require [alida.core.log :as log])
   (:import [java.io IOException]
            [java.time Instant ZonedDateTime]
            [java.time.format DateTimeFormatter]))
@@ -88,7 +88,7 @@
                       (let [error-data (ex-data e)
                             sleep-ms (retry-delay-ms delay-ms
                                                      (:retry-after-ms error-data))]
-                        (u/log ::retry-sleep
+                        (log/event! sys :retry :retry-sleep {}
                                :operation operation
                                :error-context error-context
                                :attempt attempt-number

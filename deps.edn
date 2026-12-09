@@ -7,6 +7,7 @@
         metosin/malli {:mvn/version "0.20.4"}
         clj-commons/clj-yaml {:mvn/version "1.0.30"}
         com.brunobonacci/mulog {:mvn/version "0.10.1"}
+        com.brunobonacci/mulog-adv-console {:mvn/version "0.10.1"}
 
         migratus/migratus {:mvn/version "1.6.9"}
         com.github.seancorfield/next.jdbc {:mvn/version "1.4.72"}

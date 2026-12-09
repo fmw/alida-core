@@ -28,7 +28,7 @@
   (when-not (m/validate schema config)
     (let [errors (humanized-errors schema config)]
       (throw (ex-info (str "Invalid Alida config: " (pr-str errors))
-                      {:type ::invalid
+                      {:type :alida.config/invalid
                        :errors errors}))))
   config)
 
@@ -57,7 +57,7 @@
     (when (verification-enabled? verification)
       (when-not provider
         (throw (ex-info "Invalid verification config: provider is required when verification is enabled"
-                        {:type ::missing-verification-provider-config
+                        {:type :alida.config/missing-verification-provider-config
                          :key :provider})))
       (doseq [k required-keys
               :when (nil? (get verification k))]
@@ -65,7 +65,7 @@
                              provider
                              " requires "
                              (name k))
-                        {:type ::missing-verification-provider-config
+                        {:type :alida.config/missing-verification-provider-config
                          :provider provider
                          :key k})))))
   verification)
@@ -73,7 +73,7 @@
 (defn- invalid-option!
   [message data]
   (throw (ex-info (str "Invalid verification config: " message)
-                  (assoc data :type ::invalid-verification-provider-config))))
+                  (assoc data :type :alida.config/invalid-verification-provider-config))))
 
 (defn- validate-verification-options!
   [verification]
@@ -116,7 +116,7 @@
 (defn- invalid-attestations!
   [message data]
   (throw (ex-info (str "Invalid verification attestations config: " message)
-                  (assoc data :type ::invalid-verification-attestations))))
+                  (assoc data :type :alida.config/invalid-verification-attestations))))
 
 (defn- validate-verification-attestations!
   [verification]
