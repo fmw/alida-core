@@ -147,7 +147,7 @@ A verification section:
 ```yaml
 verification:
   provider: openai            # openai | azure-openai | vertex-ai
-  model: gpt-4.1-mini
+  model: gpt-5.6-terra
   api_key: ${OPENAI_API_KEY}
   prompt_policy_version: "1"  # bump when the system prompt changes meaning
   attestations:
