@@ -47,7 +47,7 @@
   [response]
   (or (get-in response [:candidates 0 :content :parts 0 :text])
       (throw (ex-info "Vertex AI verification response did not include text content"
-                      {:type ::missing-content
+                      {:type :alida.verify.vertex-ai/missing-content
                        :response response}))))
 
 (defmethod llm/complete :vertex-ai

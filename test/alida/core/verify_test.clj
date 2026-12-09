@@ -3,7 +3,8 @@
             [alida.core.llm.openai]
             [alida.core.verify :as verify]
             [clojure.data.json :as json]
-            [clojure.test :refer [deftest is testing]]))
+            [clojure.test :refer [deftest is testing]]
+            [com.brunobonacci.mulog.core :as mulog-core]))
 
 (def policy
   {:system-prompt "Judge the supplied input."
@@ -130,3 +131,28 @@
          (verify/final-verdict (assoc policy :final-verdict (fn [_scale _deterministic llm] (or llm "pass")))
                                "fail"
                                nil))))
+
+(deftest review-events-use-the-configured-names-and-fields
+  (let [events (atom [])]
+    (with-redefs [mulog-core/log* (fn [_logger event-name pairs]
+                                    (swap! events conj [event-name (select-keys pairs [:index-name :run-id])]))]
+      (verify/complete-prompts!
+       (assoc (fake-sys (atom [(verdict-response "pass" "Fine.")]) (atom []) (atom []))
+              :alida/event-names {:verify {:namespace "alida.crawl" :prefix "verification-"}})
+       provider-cfg
+       policy
+       {:index-name "docs" :run-id "run-1"}
+       ["prompt"]))
+    (is (= [[:alida.crawl/verification-prompt-start {:index-name "docs" :run-id "run-1"}]]
+           @events))))
+
+(deftest provider-errors-keep-their-established-type
+  (let [e (try
+            (verify/complete-prompts! (fake-sys (atom [{:status 400 :body "{}"}]) (atom []) (atom []))
+                                      provider-cfg
+                                      policy
+                                      {}
+                                      ["prompt"])
+            nil
+            (catch clojure.lang.ExceptionInfo e e))]
+    (is (= :alida.verify/http-error (:type (ex-data e))))))

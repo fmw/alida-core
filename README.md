@@ -37,6 +37,7 @@ Use it as a git dependency pinned to a commit:
 | `alida.core.config`, `alida.core.config.schema` | YAML loading, `${VAR}` interpolation, malli schemas, verification config checks |
 | `alida.core.env` | Environment interpolation and secret redaction |
 | `alida.core.retry` | Retry with exponential backoff, jitter and `Retry-After` |
+| `alida.core.log` | mulog events under names the application chooses |
 | `alida.core.notify.slack` | Slack incoming-webhook posts |
 | `alida.core.system` | Integrant keys `:alida/config` and `:alida/log` |
 
@@ -45,6 +46,20 @@ Functions that do I/O take a system map `sys` as their first argument. Tests can
 - `:alida/http-request` replaces the HTTP client;
 - `:alida/sleep` replaces the sleep between retries;
 - `:alida/random-int` replaces the jitter source.
+
+## Log events and error types
+
+Core logs with mulog. An app chooses the name of each component's events with `:alida/event-names` in its system map. `:mulog/namespace` follows the same choice:
+
+```clojure
+{:alida/event-names {:retry {:namespace "my.app.retry"}
+                     :verify {:namespace "my.app.review" :prefix "llm-"}}}
+;; :verify events are then :my.app.review/llm-prompt-start and so on.
+```
+
+The defaults are `alida.core.retry` and `alida.core.verify` with no prefix. Pick names once and keep them: log queries and alerts key on them.
+
+Error `ex-info` `:type` keywords are a stable contract. They keep the `alida.verify` and `alida.config` names from the first Alida app, for example `:alida.verify/http-error` and `:alida.config/invalid`.
 
 ## Verdicts and policies
 
@@ -79,6 +94,7 @@ The provider must return a JSON object with the keys `verdict`, `reasoning`, `fi
 
 (let [{:keys [llm-result source verification-input-hash]}
       (verify/resolve-llm-verification! sys ds provider-cfg policy {:run-id run-id} prompts)
+      ;; The map holds fields added to every log event of this review.
       final (verify/final-verdict policy deterministic-verdict (:verdict llm-result))]
   ;; Save the run's verification record first, then the attestation.
   (when (#{"cache" "provider"} source)

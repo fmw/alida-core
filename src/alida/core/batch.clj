@@ -154,7 +154,7 @@
   [policy results]
   (when-not (seq results)
     (throw (ex-info "Cannot combine an empty set of verification batch results"
-                    {:type ::empty-batch-results})))
+                    {:type :alida.verify/empty-batch-results})))
   (let [scale (scale policy)
         results (mapv #(update % :verdict (partial verdict/require-verdict! scale)) results)
         summary (batch-summary scale results)]

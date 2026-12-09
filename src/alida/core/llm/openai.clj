@@ -9,7 +9,7 @@
   [response]
   (or (get-in response [:choices 0 :message :content])
       (throw (ex-info "Verification provider response did not include message content"
-                      {:type ::missing-content
+                      {:type :alida.verify.openai/missing-content
                        :response response}))))
 
 (defmethod llm/complete :openai

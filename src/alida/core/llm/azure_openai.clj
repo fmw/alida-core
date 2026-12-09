@@ -25,7 +25,7 @@
   [response]
   (or (get-in response [:choices 0 :message :content])
       (throw (ex-info "Azure OpenAI verification response did not include message content"
-                      {:type ::missing-content
+                      {:type :alida.verify.azure-openai/missing-content
                        :response response}))))
 
 (defmethod llm/complete :azure-openai

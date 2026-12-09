@@ -19,3 +19,10 @@
       (is (= {:notifications {:label "test"}} (:alida/config sys)))
       (finally
         (ig/halt! sys)))))
+
+(deftest log-key-starts-the-json-console-publisher
+  (let [sys (ig/init (system/system-config "alida.yml" identity) [:alida/log])]
+    (try
+      (is (fn? (:alida/log sys)))
+      (finally
+        (ig/halt! sys)))))
