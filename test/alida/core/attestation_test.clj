@@ -236,3 +236,15 @@
                                         policy
                                         "input-hash"
                                         {:verdict "pass"})))))
+
+(deftest verification-input-hash-covers-a-non-default-scale
+  (let [provider-cfg {:provider "openai" :model "gpt-test"}
+        hash-for #(attestation/verification-input-hash provider-cfg
+                                                        (assoc policy :scale {:verdicts %})
+                                                        ["only prompt"])]
+    (is (= "d1bbffe8db165825de417d51c98a8f98d04c51feaab37c92a69bbf1e640f99a3"
+           (hash-for ["pass" "caution" "fail"])))
+    (is (not= (hash-for ["none" "low" "high"])
+              (hash-for ["low" "none" "high"])))
+    (is (not= (hash-for ["none" "low" "high"])
+              (hash-for ["none" "high"])))))

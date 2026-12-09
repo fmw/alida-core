@@ -44,6 +44,35 @@
                        :identifier s})))
     s))
 
+(defn require-spec!
+  "Check a ledger spec: its status sets are non-empty and drawn from :statuses,
+   and its column names are plain identifiers. Every ledger function calls it,
+   so a malformed spec fails before any SQL runs."
+  [{:keys [statuses initial-status error-status active-statuses finished-statuses
+           status-timestamps list-columns scope-column lock-namespace]
+    :as spec}]
+  (letfn [(invalid! [message]
+            (throw (ex-info (str "Invalid ledger spec: " message)
+                            {:type ::invalid-spec})))
+          (status-subset! [k value]
+            (when-not (and (set? value) (seq value) (every? statuses value))
+              (invalid! (str k " must be a non-empty subset of :statuses"))))]
+    (when-not (and (set? statuses) (seq statuses) (every? string? statuses))
+      (invalid! ":statuses must be a non-empty set of strings"))
+    (doseq [[k status] {:initial-status initial-status :error-status error-status}]
+      (when-not (contains? statuses status)
+        (invalid! (str k " must be one of :statuses"))))
+    (status-subset! :active-statuses active-statuses)
+    (status-subset! :finished-statuses finished-statuses)
+    (when-not (every? statuses (keys status-timestamps))
+      (invalid! ":status-timestamps keys must be in :statuses"))
+    (when-not (and (string? lock-namespace) (seq lock-namespace))
+      (invalid! ":lock-namespace must be a non-empty string"))
+    (when (and (some? list-columns) (empty? list-columns))
+      (invalid! ":list-columns must not be empty"))
+    (run! identifier (concat [scope-column] (vals status-timestamps) list-columns)))
+  spec)
+
 (defn- scope-column
   [spec]
   (identifier (:scope-column spec)))
@@ -66,6 +95,7 @@
 
 (defn record-event!
   [connectable spec {:keys [run_id scope event_type actor details]}]
+  (require-spec! spec)
   (jdbc/execute-one!
    connectable
    [(str "INSERT INTO alida_events (run_id, " (scope-column spec) ", event_type, actor, details)
@@ -82,6 +112,7 @@
   "Insert a run in the initial status and record a run-created event. `columns`
    holds the application's own NOT NULL run columns."
   [connectable spec {:keys [scope columns metadata]}]
+  (require-spec! spec)
   (let [column-names (mapv identifier (keys columns))
         status (:initial-status spec)]
     (jdbc/with-transaction [tx connectable]
@@ -123,6 +154,7 @@
   ([connectable spec]
    (list-runs connectable spec {}))
   ([connectable spec {:keys [scope limit]}]
+  (require-spec! spec)
    (let [limit (or limit default-list-limit)
          select (str "SELECT " (list-columns spec) " FROM alida_runs")]
      (jdbc/execute!
@@ -149,6 +181,7 @@
   ([connectable spec run-id status]
    (update-run-status! connectable spec run-id status nil))
   ([connectable spec run-id status {:keys [error_summary verification_verdict metadata]}]
+  (require-spec! spec)
    (require-status! spec status)
    (when verification_verdict
      (require-verdict! spec verification_verdict))
@@ -189,6 +222,7 @@
 
 (defn with-scope-lock!
   [connectable spec scope f]
+  (require-spec! spec)
   (lock/with-lock! connectable (:lock-namespace spec) scope f))
 
 (defn reconcile-orphaned-runs!
@@ -198,6 +232,7 @@
   ([connectable spec]
    (reconcile-orphaned-runs! connectable spec {}))
   ([connectable spec {:keys [stale-after-minutes]}]
+  (require-spec! spec)
    (let [stale-after-minutes (or stale-after-minutes default-stale-run-timeout-minutes)
          active (vec (sort (:active-statuses spec)))
          candidates (jdbc/execute!
@@ -244,6 +279,7 @@
                                    llm_verdict final_verdict reasoning llm_security_findings
                                    raw_response verification_input_hash llm_result_source
                                    attestation_attestor]}]
+  (require-spec! spec)
   (require-verdict! spec deterministic_verdict)
   (when llm_verdict
     (require-verdict! spec llm_verdict))

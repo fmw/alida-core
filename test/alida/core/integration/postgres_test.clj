@@ -3,6 +3,7 @@
             [alida.core.db :as db]
             [alida.core.ledger :as ledger]
             [alida.core.lock :as lock]
+            [alida.core.verify :as verify]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]))
@@ -188,6 +189,35 @@
           (is (= "caution" (:final_verdict record)))
           (is (nil? (:llm_verdict record)))
           (is (= {:llm_verification_enabled false} (db/jsonb-value (:raw_response record)))))))))
+
+(deftest ^:integration recorded-verifications-keep-their-attestation
+  (with-temp-database
+    (fn [_ ds]
+      (let [spec ledger/default-spec
+            run (ledger/create-run! ds spec {:scope "docs"})
+            provider-cfg {:provider "openai" :model "gpt-test" :attestations {:attestor "candidate"}}
+            llm-result {:verdict "caution"
+                        :reasoning "Review this."
+                        :findings []
+                        :security_findings []
+                        :raw_response {:verdict "caution"}}]
+        (verify/record-verification! ds spec provider-cfg {:system-prompt "Judge."} (:id run)
+                                     {:deterministic_verdict "pass" :deterministic_findings []}
+                                     {:llm-result llm-result
+                                      :verification-input-hash "input-hash"
+                                      :source "provider"
+                                      :attestor "candidate"})
+        (is (= {:final_verdict "caution"
+                :llm_verdict "caution"
+                :verification_input_hash "input-hash"
+                :attestation_attestor "candidate"}
+               (select-keys (ledger/get-verification ds (:id run))
+                            [:final_verdict :llm_verdict :verification_input_hash
+                             :attestation_attestor])))
+        (is (= "caution" (:llm_verdict (attestation/find-attestation ds "input-hash" ["candidate"]))))
+        (is (zero? (attestation/prune-unreferenced-attestations!
+                    ds
+                    [{:verification_input_hash "input-hash" :attestation_attestor "candidate"}])))))))
 
 (deftest ^:integration advisory-locks-use-held-database-sessions
   (with-temp-database

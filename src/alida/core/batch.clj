@@ -9,7 +9,7 @@
 
 (defn scale
   [policy]
-  (or (:scale policy) verdict/default-scale))
+  (verdict/require-scale! (:scale policy)))
 
 (defn- verdict-count
   [summary verdict]

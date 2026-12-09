@@ -41,18 +41,23 @@
    keep run identifiers out of the prompts, so equivalent inputs receive the same
    hash across independent environments."
   [provider-cfg policy prompts]
-  (-> {:verification_input_version verification-input-version
-       :provider (:provider provider-cfg)
-       :model (llm/verifier-model provider-cfg)
-       :provider_endpoint_semantics (llm/provider-endpoint-semantics provider-cfg)
-       :prompt_policy_version (:prompt_policy_version provider-cfg)
-       :deterministic_gate_version (:deterministic_gate_version provider-cfg)
-       :provider_parameters (llm/chat-completion-parameters provider-cfg)
-       :system_prompt (llm/system-prompt! policy)
-       :prompts prompts}
-      canonical-value
-      json/write-str
-      digest/sha-256))
+  (let [verdicts (verdict/verdicts (batch/scale policy))]
+    (-> {:verification_input_version verification-input-version
+         :provider (:provider provider-cfg)
+         :model (llm/verifier-model provider-cfg)
+         :provider_endpoint_semantics (llm/provider-endpoint-semantics provider-cfg)
+         :prompt_policy_version (:prompt_policy_version provider-cfg)
+         :deterministic_gate_version (:deterministic_gate_version provider-cfg)
+         :provider_parameters (llm/chat-completion-parameters provider-cfg)
+         :system_prompt (llm/system-prompt! policy)
+         :prompts prompts}
+        ;; Only a non-default scale is hashed, so that hashes stored before the
+        ;; scale became an input stay valid.
+        (cond-> (not= verdicts (verdict/verdicts verdict/default-scale))
+          (assoc :verdict_scale verdicts))
+        canonical-value
+        json/write-str
+        digest/sha-256)))
 
 (defn- decode-attestation
   [row]

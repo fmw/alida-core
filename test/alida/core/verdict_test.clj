@@ -52,3 +52,12 @@
   (let [rule (verdict/default-final-verdict-policy urgency-scale)]
     (is (= "low" (rule urgency-scale "none" nil)))
     (is (= "high" (rule urgency-scale "none" "high")))))
+
+(deftest scales-need-two-distinct-lowercase-verdicts
+  (is (= verdict/default-scale (verdict/require-scale! nil)))
+  (is (= urgency-scale (verdict/require-scale! urgency-scale)))
+  (doseq [verdicts [["pass"] [] ["Pass" "Fail"] ["pass" "pass"] ["pass" " "] ["pass" :fail]]]
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"Invalid verdict scale"
+                          (verdict/require-scale! {:verdicts verdicts}))
+        (pr-str verdicts))))

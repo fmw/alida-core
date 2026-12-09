@@ -14,6 +14,24 @@
   [scale]
   (:verdicts (or scale default-scale)))
 
+(defn require-scale!
+  "At least two verdicts, distinct, non-blank and lowercase. Provider answers
+   are lowercased before matching, and the LLM-off floor needs a verdict above
+   the clear one."
+  [scale]
+  (let [vs (verdicts scale)]
+    (when-not (and (sequential? vs)
+                   (<= 2 (count vs))
+                   (apply distinct? vs)
+                   (every? #(and (string? %)
+                                 (not (str/blank? %))
+                                 (= % (str/lower-case %)))
+                           vs))
+      (throw (ex-info (str "Invalid verdict scale: " (pr-str vs))
+                      {:type :alida.verify/invalid-scale
+                       :verdicts vs})))
+    (or scale default-scale)))
+
 (defn clear-verdict
   [scale]
   (first (verdicts scale)))

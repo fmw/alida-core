@@ -1,5 +1,6 @@
 (ns alida.core.verify-test
   (:require [alida.core.attestation :as attestation]
+            [alida.core.ledger :as ledger]
             [alida.core.llm.openai]
             [alida.core.verify :as verify]
             [clojure.data.json :as json]
@@ -156,3 +157,80 @@
             nil
             (catch clojure.lang.ExceptionInfo e e))]
     (is (= :alida.verify/http-error (:type (ex-data e))))))
+
+(deftest malformed-policies-fail-before-any-provider-call
+  (let [sys {:alida/http-request (fn [_] (throw (ex-info "must not call the provider" {})))}]
+    (doseq [[bad message] [[(dissoc policy :system-prompt) #":system-prompt"]
+                           [(assoc-in policy [:prose-summary :system-prompt] nil) #":prose-summary"]
+                           [(assoc policy :final-verdict "strictest") #":final-verdict"]
+                           [(assoc policy :scale {:verdicts ["pass"]}) #"Invalid verdict scale"]]]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                            message
+                            (verify/resolve-llm-verification! sys :ds provider-cfg bad {} ["prompt"]))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"at least one prompt"
+                          (verify/resolve-llm-verification! sys :ds provider-cfg policy {} [])))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"Invalid verdict scale"
+                          (verify/final-verdict {:scale {:verdicts ["pass"]}} "pass" nil)))))
+
+(defn- recorded
+  [llm-details]
+  (let [calls (atom [])]
+    (with-redefs [ledger/save-verification! (fn [ds spec run-id record]
+                                              (swap! calls conj [:record ds spec run-id record]))
+                  attestation/save-result! (fn [ds cfg given-policy input-hash result]
+                                             (swap! calls conj [:attestation ds cfg given-policy
+                                                                input-hash result]))]
+      {:returned (verify/record-verification! :ds
+                                              ledger/default-spec
+                                              provider-cfg
+                                              policy
+                                              "run-1"
+                                              {:deterministic_verdict "pass"
+                                               :deterministic_findings [{:check :x}]}
+                                              llm-details)
+       :calls @calls})))
+
+(deftest record-verification-without-an-llm-review
+  (let [{:keys [returned calls]} (recorded nil)]
+    (is (= {:provider "disabled"
+            :model "llm-verification-disabled"
+            :deterministic_verdict "pass"
+            :deterministic_findings [{:check :x}]
+            :final_verdict "caution"
+            :reasoning "LLM verification was disabled by config."
+            :raw_response {:llm_verification_enabled false}}
+           returned))
+    (is (= [[:record :ds ledger/default-spec "run-1" returned]] calls))))
+
+(deftest record-verification-saves-the-record-before-the-attestation
+  (let [llm-result {:verdict "fail"
+                    :reasoning "Broken."
+                    :security_findings [{:type "secret"}]
+                    :raw_response {:verdict "fail"}}
+        {:keys [returned calls]} (recorded {:llm-result llm-result
+                                            :verification-input-hash "input-hash"
+                                            :source "provider"
+                                            :attestor "local"})]
+    (is (= {:provider "openai"
+            :model "gpt-test"
+            :deterministic_verdict "pass"
+            :deterministic_findings [{:check :x}]
+            :final_verdict "fail"
+            :reasoning "Broken."
+            :raw_response {:verdict "fail"}
+            :llm_verdict "fail"
+            :llm_security_findings [{:type "secret"}]
+            :verification_input_hash "input-hash"
+            :llm_result_source "provider"
+            :attestation_attestor "local"}
+           returned))
+    (is (= [:record :attestation] (mapv first calls)))
+    (is (= [:attestation :ds provider-cfg policy "input-hash" llm-result] (second calls)))
+    (testing "a trusted source's result is not saved as a local attestation"
+      (is (= [:record]
+             (mapv first (:calls (recorded {:llm-result llm-result
+                                            :verification-input-hash "input-hash"
+                                            :source "trusted:pre-production"
+                                            :attestor "pre-production"}))))))))

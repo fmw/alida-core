@@ -89,21 +89,23 @@ The provider must return a JSON object with the keys `verdict`, `reasoning`, `fi
 
 ```clojure
 (require '[alida.core.verify :as verify]
-         '[alida.core.attestation :as attestation]
          '[alida.core.llm.openai])
 
-(let [{:keys [llm-result source verification-input-hash]}
-      (verify/resolve-llm-verification! sys ds provider-cfg policy {:run-id run-id} prompts)
-      ;; The map holds fields added to every log event of this review.
-      final (verify/final-verdict policy deterministic-verdict (:verdict llm-result))]
-  ;; Save the run's verification record first, then the attestation.
-  (when (#{"cache" "provider"} source)
-    (attestation/save-result! ds provider-cfg policy verification-input-hash llm-result)))
+(let [llm-details (when llm-enabled?
+                    (verify/resolve-llm-verification!
+                     sys ds provider-cfg policy {:run-id run-id} prompts))]
+  ;; The map after `policy` holds fields added to every log event of this review.
+  (verify/record-verification! ds ledger-spec provider-cfg policy run-id
+                               {:deterministic_verdict "pass" :deterministic_findings []}
+                               llm-details))
+;; => the saved verification record, including :final_verdict
 ```
 
-`provider-cfg` is the `verification` config section. `resolve-llm-verification!` hashes the prompts together with their semantic configuration. It reuses an attestation for that hash when one exists: first from the trusted databases, in the order configured, then from the local one. Otherwise it sends each prompt and combines the verdicts. Keep run identifiers out of the prompts so that equivalent inputs hash the same across environments.
+`provider-cfg` is the `verification` config section. `resolve-llm-verification!` hashes the prompts together with their semantic configuration. The hash also covers the verdict scale when it differs from the default. The function reuses an attestation for that hash when one exists: first from the trusted databases, in the order configured, then from the local one. Otherwise it sends each prompt and combines the verdicts. Keep run identifiers out of the prompts so that equivalent inputs hash the same across environments.
 
-Save the run's verification record (`ledger/save-verification!`) before calling `attestation/save-result!`. A concurrent prune then either sees the reference and keeps the attestation, or runs first and lets the save recreate it.
+`record-verification!` applies the final-verdict rule and saves the run's record in `alida_verifications`. It then saves a provider or locally cached result as this database's attestation. That order matters: a concurrent prune then either sees the run's reference and keeps the attestation, or runs first and lets the save recreate it. Pass nil as the last argument when the LLM review did not run.
+
+Both functions check the policy first (`verify/require-policy!`), so a malformed policy fails before any provider call.
 
 ## Run ledger
 
@@ -131,6 +133,8 @@ The main functions:
 - `update-run-status!` merges metadata and records an event in the same transaction.
 - `reconcile-orphaned-runs!` marks unfinished runs as errors unless a live process holds their scope's lock. A run still in its initial status is left alone until it is stale.
 - `with-scope-lock!` holds the advisory lock for one scope while a run is in progress.
+
+Every ledger function checks its spec first (`ledger/require-spec!`). An app can also call it at startup.
 
 ## Configuration
 
